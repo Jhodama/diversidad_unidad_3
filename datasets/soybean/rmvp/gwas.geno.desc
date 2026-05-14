@@ -1,0 +1,5 @@
+new("big.matrix.descriptor", description = list(sharedType = "FileBacked", 
+    filename = "gwas.geno.bin", dirname = "lectures/datasets/soybean/rmvp/", 
+    totalRows = 156L, totalCols = 158319L, rowOffset = c(0, 156
+    ), colOffset = c(0, 158319), nrow = 156, ncol = 158319, rowNames = NULL, 
+    colNames = NULL, type = "char", separated = FALSE))
