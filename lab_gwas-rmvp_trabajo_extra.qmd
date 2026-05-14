@@ -1,0 +1,315 @@
+---
+title: "Genome-wide association studies reveal novel QTLs for agronomic traits in soybean"
+author: "Jhorsan Mauri Pablo"
+format:
+  html:
+    toc: true
+    toc-location: left
+    number-sections: true
+    self-contained: true
+editor_options: 
+  chunk_output_type: console
+execute:
+  echo: false
+  warning: false
+---
+
+# Project Setup
+
+```{r}
+#| label:  setup
+
+cran <- c("devtools", "tidyverse", "openxlsx", "rMVP", "CMplot")
+git <- c("hemstrow/snpR") 
+
+suppressPackageStartupMessages({
+  for (pkg in cran) { 
+    if( !require(pkg, character.only = TRUE) ) {
+      install.packages(pkg)
+      library(pkg, character.only = TRUE)
+    } 
+  }
+  
+  for (pkg in git) {
+    if( !require(sub(".*/", "", pkg), character.only = TRUE) ) {
+      devtools::install_github(pkg, upgrade = TRUE)
+      library(sub(".*/", "", pkg), character.only = TRUE)
+    }
+  }
+}); remove(cran, git, pkg)
+
+source("https://inkaverse.com/docs.r")
+
+cat("Project: ", getwd(), "\n")
+cat("cores: ", parallel::detectCores())
+cores <- parallel::detectCores()*0.8
+session_info()
+```
+
+# Reference
+
+- (article) https://www.nature.com/articles/ncomms1467
+- (44K SNP set) http://www.ricediversity.org/data/
+- (data) http://ricediversity.org/data/sets/44kgwas/
+- https://github.com/hemstrow/snpR/blob/master/vignettes/snpR_introduction.Rmd
+- https://doi.org/10.32614/CRAN.package.rMVP
+- https://github.com/xiaolei-lab/rMVP
+- https://www.cog-genomics.org/plink/2.0/
+- https://www.nature.com/articles/s41576-024-00738-6
+- https://github.com/hemstrow/snpR
+
+# Tranformar datos. En este caso no es necesario porque la data ya está en vcf
+
+```{bash}
+#| eval: false
+
+plink2 --ped lectures/datasets/rice/sativas413.ped \
+       --map lectures/datasets/rice/sativas413.map \
+       --export vcf \
+       --out lectures/datasets/rice/sativas413
+```
+
+# Import data
+
+```{r}
+pheno <- readxl::read_excel(
+  "lectures/datasets/soybean/soybean_phenotype.xls"
+) %>% 
+  as.data.frame()
+
+names(pheno) <- c(
+  "Taxa",
+  "Germplasm",
+  "GrainNumber_I",
+  "GrainNumber_II",
+  "GrainNumber_III",
+  "GrainNumber_Average",
+  "HundredGrainWeight_I",
+  "HundredGrainWeight_II",
+  "HundredGrainWeight_III",
+  "HundredGrainWeight_Average",
+  "GrainWeightPerPlant_I",
+  "GrainWeightPerPlant_II",
+  "GrainWeightPerPlant_III",
+  "GrainWeightPerPlant_Average"
+)
+
+names(pheno)
+head(pheno)
+
+geno <- snpR::read_vcf(
+  "lectures/datasets/soybean/soybean_genotype.vcf"
+)
+
+sample_meta <- geno %>%  
+  names() %>% 
+  enframe(value = "Taxa") %>% 
+  mutate(id = Taxa,
+         spop = "soybean")
+
+sample.meta(geno)$id <- sample_meta$id
+sample.meta(geno)$spop <- sample_meta$spop
+
+geno
+
+sample.meta(geno)
+snp.meta(geno)
+
+```
+
+# PCA raw-data
+
+```{r}
+pca <- plot_clusters(
+  geno,
+  facets = "spop",
+  check_duplicates = TRUE,
+  plot_type = "pca"
+)
+
+pca$plots$pca
+```
+
+# rMVP: Memory-efficient, Visualization-enhanced, and Parallel-accelerated Genome-Wide Association Study
+
+## Import data
+
+```{r}
+
+sample_meta <- geno %>% 
+  names() %>% 
+  enframe(value = "Taxa") %>% 
+  mutate(id = gsub("_.*", "", Taxa)) %>% 
+  select(!name)
+
+pheno_raw <- readxl::read_excel(
+  "lectures/datasets/soybean/soybean_phenotype.xls"
+) %>% 
+  as.data.frame()
+
+names(pheno_raw) <- c(
+  "id",
+  "Germplasm",
+  "GrainNumber_I",
+  "GrainNumber_II",
+  "GrainNumber_III",
+  "GrainNumber_Average",
+  "HundredGrainWeight_I",
+  "HundredGrainWeight_II",
+  "HundredGrainWeight_III",
+  "HundredGrainWeight_Average",
+  "GrainWeightPerPlant_I",
+  "GrainWeightPerPlant_II",
+  "GrainWeightPerPlant_III",
+  "GrainWeightPerPlant_Average"
+)
+
+pheno_rmvp <- merge(sample_meta, pheno_raw, by = "id")
+
+pheno_rmvp <- pheno_rmvp[, c(
+  "Taxa",
+  "GrainNumber_I",
+  "GrainNumber_II",
+  "GrainNumber_III",
+  "GrainNumber_Average",
+  "HundredGrainWeight_I",
+  "HundredGrainWeight_II",
+  "HundredGrainWeight_III",
+  "HundredGrainWeight_Average",
+  "GrainWeightPerPlant_I",
+  "GrainWeightPerPlant_II",
+  "GrainWeightPerPlant_III",
+  "GrainWeightPerPlant_Average"
+)]
+
+write.csv(
+  pheno_rmvp,
+  "lectures/datasets/soybean/soybean_phenotype.csv",
+  row.names = FALSE,
+  quote = FALSE
+)
+
+head(pheno_rmvp)
+
+readLines("lectures/datasets/soybean/soybean_phenotype.csv", n = 5)
+
+file.remove(list.files(
+  "lectures/datasets/soybean/rmvp",
+  pattern = "^gwas",
+  full.names = TRUE
+))
+```
+
+## Kinship
+
+```{r}
+MVP.Data.Kin(
+  fileKin = TRUE,
+  mvp_prefix = "lectures/datasets/soybean/rmvp/gwas",
+  out = "lectures/datasets/soybean/rmvp/gwas"
+)
+```
+
+## Data input
+
+```{r}
+phenotype <- read.table(
+  "lectures/datasets/soybean/rmvp/gwas.phe",
+  head = TRUE,
+  check.names = FALSE
+)
+
+genotype <- attach.big.matrix(
+  "lectures/datasets/soybean/rmvp/gwas.geno.desc"
+)
+
+mapping <- read.table(
+  "lectures/datasets/soybean/rmvp/gwas.geno.map",
+  head = TRUE
+)
+
+kinship <- attach.big.matrix(
+  "lectures/datasets/soybean/rmvp/gwas.kin.desc"
+)
+```
+
+## GWAS
+
+```{r}
+phenotype %>% names()
+
+trait <- phenotype %>% 
+  select(1, "HundredGrainWeight_Average")
+
+imMVP <- MVP(
+  phe = trait
+  , geno = genotype
+  , map = mapping
+  , K = kinship
+  , method = c("GLM", "MLM", "FarmCPU")
+  , outpath = "lectures/datasets/soybean/rmvp/gwas"
+  , file.output = TRUE
+  , file.type = "csv"
+  , ncpus = cores
+  )
+
+gc()
+```
+
+## SNP density-plot
+
+```{r}
+MVP.Report(
+  MVP = imMVP,
+  plot.type = "d",
+  col = c("darkgreen", "yellow", "red"),
+  file.type = "jpg",
+  dpi = 300,
+  outpath = "lectures/datasets/soybean/rmvp/gwas"
+)
+```
+
+## Phenotype distribution
+
+```{r}
+MVP.Hist(phe = trait
+         , outpath = "lectures/datasets/soybean/rmvp/gwas"
+         , file.type = "jpg", breakNum = 18, dpi = 300)
+```
+
+## Manhatan
+
+```{r}
+MVP.Report(imMVP
+           , plot.type = "m"
+           , multracks = TRUE
+           , threshold = c(1e-6, 1e-4)
+           , threshold.lty=c(1,2)
+           , threshold.lwd=c(1,1)
+           , threshold.col=c("black","grey")
+           , amplify = TRUE
+           , bin.size = 1e6
+           , chr.den.col = c("darkgreen", "yellow", "red")
+           , signal.col = c("red","green")
+           , signal.cex = c(1,1)
+           , file.type = "jpg", memo = "", dpi = 300
+           , outpath = "lectures/datasets/soybean/rmvp/gwas"
+        )
+```
+
+## Q-Q plot
+
+```{r}
+MVP.Report(imMVP
+           , plot.type = "q"
+           , col = c("dodgerblue1", "olivedrab3", "darkgoldenrod1")
+           , threshold = 1e6
+           , signal.pch = 19
+           , signal.cex = 1.5
+           , signal.col = "red"
+           , box = FALSE 
+           , multracks = TRUE
+           , file.type="jpg",memo="",dpi=300
+           , outpath = "lectures/datasets/soybean/rmvp/gwas"
+           )
+```
